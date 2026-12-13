@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= material.title %> | Project Bayani</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="bg-light">
+  <%- include('partials/navigation') %>
+  <main class="container py-5">
+    <% if (notice) { %><div class="alert alert-success" role="status"><%= notice %></div><% } %>
+    <% if (error) { %><div class="alert alert-danger" role="alert"><%= error %></div><% } %>
+    <% const badge = { pending: 'text-bg-warning', approved: 'text-bg-success', rejected: 'text-bg-danger', revision_requested: 'text-bg-info' }[material.status] || 'text-bg-secondary'; %>
+    <div class="row g-4">
+      <div class="col-12 col-lg-8">
+        <article class="card border-0 shadow-sm rounded-4">
+          <div class="card-body p-4 p-md-5">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+              <span class="section-kicker"><%= material.category %></span>
+              <span class="badge <%= badge %>"><%= material.status.replaceAll('_', ' ') %></span>
+            </div>
+            <h1 class="h2 fw-bold"><%= material.title %></h1>
+            <p class="small text-secondary">Submitted by <strong><%= material.contributor ? material.contributor.name : 'Unknown contributor' %></strong> · <%= new Date(material.createdAt).toLocaleDateString() %></p>
+            <% if (material.status === 'approved') { %>
+              <p class="small text-secondary">Published <%= material.publishedAt ? new Date(material.publishedAt).toLocaleDateString() : new Date(material.createdAt).toLocaleDateString() %> · Approved for the Materials Library</p>
+            <% } %>
+            <hr>
+            <p class="mb-4 preserve-whitespace"><%= material.description %></p>
+            <% if (material.confidentialNotes) { %>
+              <section class="border rounded-3 bg-light p-3 mb-4">
+                <h2 class="h6 fw-bold">Confidential notes</h2>
+                <p class="mb-0 preserve-whitespace"><%= material.confidentialNotes %></p>
+              </section>
+            <% } %>
+            <% if (canEdit) { %><a class="btn btn-primary rounded-pill px-4" href="/materials/<%= material._id %>/edit">Edit material</a><% } %>
+            <% if (canDelete) { %>
+              <form class="d-inline" action="/materials/<%= material._id %>/delete" method="post" data-confirm="Delete this pending material? This cannot be undone.">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button class="btn btn-outline-danger rounded-pill px-4" type="submit">Delete</button>
+              </form>
+            <% } %>
+          </div>
+        </article>
+
+        <% if (showReviewHistory) { %>
+        <section class="card border-0 shadow-sm rounded-4 mt-4">
+          <div class="card-body p-4">
+            <h2 class="h5 fw-bold">Review history</h2>
+            <% if (!material.reviews || material.reviews.length === 0) { %>
+              <p class="text-secondary mb-0">No moderation reviews yet.</p>
+            <% } else { %>
+              <div class="vstack gap-3">
+                <% material.reviews.forEach((review) => { %>
+                  <article class="border rounded-3 p-3">
+                    <div class="d-flex flex-wrap justify-content-between gap-2">
+                      <strong><%= review.decision.replaceAll('_', ' ') %></strong>
+                      <span class="small text-secondary"><%= new Date(review.createdAt).toLocaleString() %></span>
+                    </div>
+                    <p class="small text-secondary mb-1">Reviewed by <%= review.reviewer ? review.reviewer.name : 'Admin' %></p>
+                    <% if (review.comment) { %><p class="mb-0"><%= review.comment %></p><% } %>
+                  </article>
+                <% }); %>
+              </div>
+            <% } %>
+          </div>
+        </section>
+        <% } %>
+      </div>
+
+      <% if (isAdmin && material.status === 'pending') { %>
+        <div class="col-12 col-lg-4">
+          <section class="card border-0 shadow-sm rounded-4">
+            <div class="card-body p-4">
+              <span class="section-kicker">ADMIN</span>
+              <h2 class="h5 fw-bold mt-2">Review submission</h2>
+              <form action="/materials/<%= material._id %>/review" method="post">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <div class="mb-3">
+                  <label class="form-label" for="decision">Decision</label>
+                  <select class="form-select" id="decision" name="decision" required>
+                    <option value="approved">Approve</option>
+                    <option value="rejected">Reject</option>
+                    <option value="revision_requested">Request revision</option>
+                  </select>
+                </div>
+                <div class="mb-3">
+                  <label class="form-label" for="comment">Comment</label>
+                  <textarea class="form-control" id="comment" name="comment" rows="4" maxlength="1000" placeholder="Required when requesting a revision"></textarea>
+                </div>
+                <button class="btn btn-primary rounded-pill w-100" type="submit">Save decision</button>
+              </form>
+            </div>
+          </section>
+        </div>
+      <% } %>
+    </div>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>

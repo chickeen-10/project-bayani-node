@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Project Bayani brings community knowledge and learning materials together.">
+  <title>Project Bayani | Knowledge shared, communities strengthened</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <%- include('partials/navigation') %>
+
+  <main>
+    <section class="hero-section">
+      <div class="container py-5 py-lg-6">
+        <div class="row align-items-center g-5">
+          <div class="col-lg-7">
+            <span class="eyebrow"><span class="eyebrow-dot"></span> KNOWLEDGE GROWS WHEN IT'S SHARED</span>
+            <h1 class="display-3 fw-bold mt-4 mb-4">Every story can help <span class="text-highlight">someone grow.</span></h1>
+            <p class="hero-copy mb-4">A home for learning materials made by the community, for the community. Share what you know and help good ideas travel further.</p>
+            <a class="btn btn-primary btn-lg rounded-pill px-4" href="#about">Explore Project Bayani <span aria-hidden="true">&rarr;</span></a>
+            <div class="hero-note mt-4"><span class="note-icon" aria-hidden="true">✦</span> Built on the belief that everyone has something valuable to teach.</div>
+          </div>
+          <div class="col-lg-5">
+            <div class="illustration-card" aria-label="Illustration of community learning">
+              <div class="sun-shape"></div>
+              <div class="book book-back"></div>
+              <div class="book book-front"><span>IDEAS<br>WE SHARE</span></div>
+              <div class="plant"><span></span><span></span><span></span><i></i></div>
+              <div class="floating-label label-top">LEARN TOGETHER</div>
+              <div class="floating-label label-bottom">GROW TOGETHER</div>
+              <div class="spark spark-one">✳</div>
+              <div class="spark spark-two">✦</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="about-section py-5" id="about">
+      <div class="container py-lg-4">
+        <div class="row align-items-end g-3 mb-4">
+          <div class="col-lg-7">
+            <span class="section-kicker">A SHARED SPACE FOR GOOD IDEAS</span>
+            <h2 class="h1 fw-bold mt-2 mb-0">Small contributions. <span class="text-highlight">Lasting impact.</span></h2>
+          </div>
+          <div class="col-lg-5">
+            <p class="text-secondary mb-0">Project Bayani is designed to make it easier for people to contribute useful materials and for communities to find them.</p>
+          </div>
+        </div>
+        <div class="row g-3">
+          <div class="col-md-4">
+            <article class="feature-card h-100">
+              <span class="feature-number">01</span>
+              <h3 class="h5 fw-bold mt-4">Share what you know</h3>
+              <p class="text-secondary mb-0">Bring helpful learning resources and community knowledge into one welcoming place.</p>
+            </article>
+          </div>
+          <div class="col-md-4">
+            <article class="feature-card h-100">
+              <span class="feature-number feature-number-green">02</span>
+              <h3 class="h5 fw-bold mt-4">Help ideas take root</h3>
+              <p class="text-secondary mb-0">Thoughtful contributions can support learners, educators, and neighbors alike.</p>
+            </article>
+          </div>
+          <div class="col-md-4">
+            <article class="feature-card h-100">
+              <span class="feature-number feature-number-blue">03</span>
+              <h3 class="h5 fw-bold mt-4">Grow together</h3>
+              <p class="text-secondary mb-0">When knowledge is shared, everyone has more room to learn and thrive.</p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="border-top py-4">
+    <div class="container d-flex flex-column flex-sm-row justify-content-between align-items-center gap-2">
+      <a class="footer-brand fw-bold text-decoration-none" href="/">Project <span class="brand-accent">Bayani</span></a>
+      <span class="small text-secondary">Knowledge shared, communities strengthened.</span>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,28 @@
+{
+  "name": "project-bayani-node",
+  "version": "1.0.0",
+  "description": "A community learning materials application.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "connect-mongo": "^6.0.0",
+    "dotenv": "^18.0.10",
+    "ejs": "^7.0.2",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "express-session": "^1.19.0",
+    "helmet": "^9.0.0",
+    "mongoose": "^9.13.4"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^12.0.0"
+  }
+}

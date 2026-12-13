@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contributors | Project Bayani</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="bg-light">
+  <%- include('partials/navigation') %>
+  <main class="container py-5">
+    <div class="mb-4">
+      <span class="section-kicker">ADMIN</span>
+      <h1 class="h2 fw-bold mt-2 mb-1">Contributors</h1>
+      <p class="text-secondary mb-0">Registered contributor accounts.</p>
+    </div>
+    <% if (contributors.length === 0) { %>
+      <div class="card border-0 shadow-sm rounded-4"><div class="card-body p-4 text-secondary">No contributors have registered yet.</div></div>
+    <% } else { %>
+      <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light"><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Joined</th></tr></thead>
+            <tbody>
+              <% contributors.forEach((contributor) => { %>
+                <tr>
+                  <td><%= contributor.name %></td>
+                  <td><%= contributor.email %></td>
+                  <td><%= new Date(contributor.createdAt).toLocaleDateString() %></td>
+                </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    <% } %>
+  </main>
+</body>
+</html>

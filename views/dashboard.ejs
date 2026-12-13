@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= pageTitle %> | Project Bayani</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="bg-light">
+  <%- include('partials/navigation') %>
+  <main class="container py-5">
+    <div class="row justify-content-center">
+      <div class="col-12 col-xl-10">
+        <section class="card border-0 shadow-sm rounded-4">
+          <div class="card-body p-4 p-md-5">
+            <span class="section-kicker"><%= currentUser.role.toUpperCase() %> ACCOUNT</span>
+            <h1 class="h2 fw-bold mt-2"><%= pageTitle %></h1>
+            <p class="text-secondary">Welcome, <%= currentUser.name %>. Your account role is <strong><%= currentUser.role %></strong>.</p>
+            <% if (message) { %>
+              <div class="alert <%= pageTitle === 'Access denied' ? 'alert-warning' : 'alert-success' %>" role="status"><%= message %></div>
+            <% } %>
+            <% if (typeof stats !== 'undefined' && stats) { %>
+              <div class="row g-3 mt-2">
+                <div class="col-6 col-md-4 col-xl-2"><article class="stat-card"><span>Total materials</span><strong><%= stats.total %></strong></article></div>
+                <div class="col-6 col-md-4 col-xl-2"><article class="stat-card stat-pending"><span>Pending</span><strong><%= stats.pending %></strong></article></div>
+                <div class="col-6 col-md-4 col-xl-2"><article class="stat-card stat-approved"><span>Approved</span><strong><%= stats.approved %></strong></article></div>
+                <div class="col-6 col-md-4 col-xl-2"><article class="stat-card stat-rejected"><span>Rejected</span><strong><%= stats.rejected %></strong></article></div>
+                <div class="col-6 col-md-4 col-xl-2"><article class="stat-card stat-revision"><span>Revision requested</span><strong><%= stats.revision_requested %></strong></article></div>
+                <% if (currentUser.role === 'admin') { %>
+                  <div class="col-6 col-md-4 col-xl-2"><article class="stat-card"><span>Contributors</span><strong><%= stats.contributors %></strong></article></div>
+                <% } %>
+              </div>
+            <% } %>
+            <div class="d-flex flex-wrap gap-2 mt-4">
+              <a class="btn btn-primary rounded-pill px-4" href="/library">Materials Library</a>
+              <a class="btn btn-outline-dark rounded-pill px-4" href="/materials"><%= currentUser.role === 'admin' ? 'All Submissions' : 'My Submissions' %></a>
+              <% if (currentUser.role === 'admin') { %>
+                <a class="btn btn-outline-dark rounded-pill px-4" href="/moderation">Moderation Queue</a>
+                <a class="btn btn-outline-dark rounded-pill px-4" href="/contributors">Contributors</a>
+              <% } %>
+              <% if (currentUser.role === 'contributor') { %>
+                <a class="btn btn-outline-dark rounded-pill px-4" href="/materials/new">Submit a material</a>
+              <% } %>
+              <a class="btn btn-link" href="/">Back to home</a>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

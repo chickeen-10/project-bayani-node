@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Materials | Project Bayani</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="bg-light">
+  <%- include('partials/navigation') %>
+  <main class="container py-5">
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-end gap-3 mb-4">
+      <div>
+        <span class="section-kicker"><%= isAdmin ? 'MODERATION' : 'YOUR CONTRIBUTIONS' %></span>
+        <h1 class="h2 fw-bold mt-2 mb-1"><%= isLibrary ? 'Materials Library' : (isAdmin ? 'All Submissions' : 'My Submissions') %></h1>
+        <p class="text-secondary mb-0"><%= isLibrary ? 'Browse community materials approved for sharing.' : (isAdmin ? 'View and manage all community submissions.' : 'Create, update, and track your own learning materials.') %></p>
+      </div>
+      <% if (!isAdmin && !isLibrary) { %>
+        <a class="btn btn-primary rounded-pill px-4" href="/materials/new">Submit a material</a>
+      <% } %>
+    </div>
+
+    <% if (notice) { %><div class="alert alert-success" role="status"><%= notice %></div><% } %>
+
+    <form class="card card-body border-0 shadow-sm rounded-4 mb-4" action="/materials" method="get">
+      <div class="row g-2 align-items-end">
+        <div class="col-12 col-md-<%= isAdmin && !isLibrary ? 4 : 5 %>">
+          <label class="form-label" for="q">Search materials</label>
+          <input class="form-control" id="q" name="q" type="search" maxlength="100" value="<%= search %>" placeholder="Search by title or description">
+        </div>
+        <div class="col-12 col-md-<%= isAdmin && !isLibrary ? 2 : 3 %>">
+          <label class="form-label" for="category">Category</label>
+          <select class="form-select" id="category" name="category">
+            <option value="">All categories</option>
+            <% categories.forEach((item) => { %>
+              <option value="<%= item %>" <%= category === item ? 'selected' : '' %>><%= item %></option>
+            <% }); %>
+          </select>
+        </div>
+        <% if (isAdmin && !isLibrary) { %>
+          <div class="col-12 col-md-2">
+            <label class="form-label" for="status">Status</label>
+            <select class="form-select" id="status" name="status">
+              <option value="">All statuses</option>
+              <% [['pending', 'Pending'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['revision_requested', 'Revision requested']].forEach(([value, label]) => { %>
+                <option value="<%= value %>" <%= status === value ? 'selected' : '' %>><%= label %></option>
+              <% }); %>
+            </select>
+          </div>
+        <% } %>
+        <div class="col-12 col-md-2">
+          <label class="form-label" for="sort">Sort by</label>
+          <select class="form-select" id="sort" name="sort">
+            <option value="newest" <%= sort === 'newest' ? 'selected' : '' %>>Newest</option>
+            <option value="oldest" <%= sort === 'oldest' ? 'selected' : '' %>>Oldest</option>
+          </select>
+        </div>
+        <div class="col-6 col-md-1 d-grid"><button class="btn btn-primary" type="submit">Apply</button></div>
+        <div class="col-6 col-md-1 d-grid"><a class="btn btn-outline-secondary" href="/materials">Clear</a></div>
+      </div>
+    </form>
+
+    <p class="small text-secondary mb-3" aria-live="polite">
+      <% if (totalResults === 0) { %>
+        No results
+      <% } else { %>
+        Showing <strong><%= (page - 1) * pageSize + 1 %>–<%= Math.min(page * pageSize, totalResults) %></strong> of <strong><%= totalResults %></strong> materials · Page <%= page %> of <%= totalPages %>
+      <% } %>
+    </p>
+
+    <% if (materials.length === 0) { %>
+      <div class="card border-0 shadow-sm rounded-4"><div class="card-body p-4">
+        <h2 class="h5 fw-bold">No materials found</h2>
+        <p class="text-secondary mb-0"><%= search || category || status ? 'Try changing or clearing the selected filters.' : (isAdmin ? 'Submissions will appear here when contributors send materials for review.' : 'Your submissions will appear here after you add a material.') %></p>
+      </div></div>
+    <% } else { %>
+      <div class="row g-3">
+        <% materials.forEach((material) => { %>
+          <% const badge = { pending: 'text-bg-warning', approved: 'text-bg-success', rejected: 'text-bg-danger', revision_requested: 'text-bg-info' }[material.status] || 'text-bg-secondary'; %>
+          <div class="col-12 col-lg-6">
+            <article class="card h-100 border-0 shadow-sm rounded-4">
+              <div class="card-body p-4">
+                <div class="d-flex justify-content-between gap-3 align-items-start">
+                  <div>
+                    <span class="small text-secondary"><%= material.category %></span>
+                    <h2 class="h5 fw-bold mt-1"><a class="text-decoration-none text-dark" href="/materials/<%= material._id %>"><%= material.title %></a></h2>
+                  </div>
+                  <span class="badge <%= badge %>"><%= material.status.replaceAll('_', ' ') %></span>
+                </div>
+                <p class="text-secondary mb-2"><%= material.description.length > 180 ? material.description.slice(0, 180) + '…' : material.description %></p>
+                <% if (isAdmin || isLibrary) { %><p class="small text-secondary mb-2">Contributor: <%= material.contributor ? material.contributor.name : 'Unknown' %></p><% } %>
+                <% if (isLibrary) { %><p class="small text-secondary mb-3">Published: <%= material.publishedAt ? new Date(material.publishedAt).toLocaleDateString() : new Date(material.createdAt).toLocaleDateString() %> · <span class="badge text-bg-success">Approved</span></p><% } %>
+                <a class="btn btn-sm btn-outline-dark rounded-pill px-3" href="/materials/<%= material._id %>">View details</a>
+              </div>
+            </article>
+          </div>
+        <% }); %>
+      </div>
+    <% } %>
+
+    <% if (totalPages > 1) { %>
+      <nav class="mt-4" aria-label="Material pages">
+        <ul class="pagination material-pagination justify-content-center">
+          <li class="page-item <%= previousPageUrl ? '' : 'disabled' %>">
+            <% if (previousPageUrl) { %><a class="page-link" href="<%= previousPageUrl %>" rel="prev">Previous</a><% } else { %><span class="page-link">Previous</span><% } %>
+          </li>
+          <li class="page-item disabled"><span class="page-link">Page <%= page %> of <%= totalPages %></span></li>
+          <li class="page-item <%= nextPageUrl ? '' : 'disabled' %>">
+            <% if (nextPageUrl) { %><a class="page-link" href="<%= nextPageUrl %>" rel="next">Next</a><% } else { %><span class="page-link">Next</span><% } %>
+          </li>
+        </ul>
+      </nav>
+    <% } %>
+  </main>
+</body>
+</html>
