@@ -20,6 +20,9 @@
             <% if (registered) { %>
               <div class="alert alert-success" role="status">Account created. You can log in now.</div>
             <% } %>
+            <% if (disabled) { %>
+              <div class="alert alert-warning" role="status">This account is unavailable. Contact an administrator if you think this is a mistake.</div>
+            <% } %>
             <% if (error) { %>
               <div class="alert alert-danger" role="alert"><%= error %></div>
             <% } %>

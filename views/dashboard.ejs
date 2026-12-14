@@ -31,13 +31,67 @@
                   <div class="col-6 col-md-4 col-xl-2"><article class="stat-card"><span>Contributors</span><strong><%= stats.contributors %></strong></article></div>
                 <% } %>
               </div>
+              <% if (currentUser.role === 'admin') { %>
+                <div class="row g-3 mt-2">
+                  <div class="col-12 col-lg-6">
+                    <section class="card h-100 border-0 bg-light rounded-4">
+                      <div class="card-body">
+                        <h2 class="h5 fw-bold">Recent submissions</h2>
+                        <% if (!stats.recentSubmissions || stats.recentSubmissions.length === 0) { %>
+                          <p class="text-secondary mb-0">No materials have been submitted yet.</p>
+                        <% } else { %>
+                          <ul class="list-group list-group-flush">
+                            <% stats.recentSubmissions.forEach((item) => { %>
+                              <li class="list-group-item bg-transparent px-0 d-flex justify-content-between gap-2">
+                                <span><a href="/materials/<%= item._id %>"><%= item.title %></a><span class="d-block small text-secondary">By <%= item.contributor ? item.contributor.name : 'Unknown' %></span></span>
+                                <span class="badge text-bg-warning align-self-start"><%= item.status.replaceAll('_', ' ') %></span>
+                              </li>
+                            <% }); %>
+                          </ul>
+                        <% } %>
+                      </div>
+                    </section>
+                  </div>
+                  <div class="col-12 col-lg-6">
+                    <section class="card h-100 border-0 bg-light rounded-4">
+                      <div class="card-body">
+                        <h2 class="h5 fw-bold">Recent moderation</h2>
+                        <% if (!stats.recentModeration || stats.recentModeration.length === 0) { %>
+                          <p class="text-secondary mb-0">No moderation actions yet.</p>
+                        <% } else { %>
+                          <ul class="list-group list-group-flush">
+                            <% stats.recentModeration.forEach((review) => { %>
+                              <li class="list-group-item bg-transparent px-0">
+                                <a href="/materials/<%= review.material ? review.material._id : '' %>"><%= review.material ? review.material.title : 'Material' %></a>
+                                <span class="d-block small text-secondary"><%= review.reviewer ? review.reviewer.name : 'Admin' %> · <%= review.decision.replaceAll('_', ' ') %> · <%= new Date(review.createdAt).toLocaleDateString() %></span>
+                              </li>
+                            <% }); %>
+                          </ul>
+                        <% } %>
+                      </div>
+                    </section>
+                  </div>
+                </div>
+              <% } else { %>
+                <section class="card border-0 bg-light rounded-4 mt-4">
+                  <div class="card-body">
+                    <h2 class="h5 fw-bold">How sharing works</h2>
+                    <ol class="text-secondary mb-3">
+                      <li>Submit a resource with its subject, grade, learning objective, and file.</li>
+                      <li>An admin reviews it before it is shared with the community.</li>
+                      <li>If revisions are requested, open My Submissions, read the comment, edit, and resubmit.</li>
+                    </ol>
+                    <p class="small text-secondary mb-0"><strong>Pending:</strong> waiting for review · <strong>Approved:</strong> visible in the Materials Library · <strong>Rejected:</strong> not shared · <strong>Revision requested:</strong> update it before review can continue.</p>
+                  </div>
+                </section>
+              <% } %>
             <% } %>
             <div class="d-flex flex-wrap gap-2 mt-4">
               <a class="btn btn-primary rounded-pill px-4" href="/library">Materials Library</a>
               <a class="btn btn-outline-dark rounded-pill px-4" href="/materials"><%= currentUser.role === 'admin' ? 'All Submissions' : 'My Submissions' %></a>
               <% if (currentUser.role === 'admin') { %>
                 <a class="btn btn-outline-dark rounded-pill px-4" href="/moderation">Moderation Queue</a>
-                <a class="btn btn-outline-dark rounded-pill px-4" href="/contributors">Contributors</a>
+                <a class="btn btn-outline-dark rounded-pill px-4" href="/contributors">Manage accounts</a>
               <% } %>
               <% if (currentUser.role === 'contributor') { %>
                 <a class="btn btn-outline-dark rounded-pill px-4" href="/materials/new">Submit a material</a>

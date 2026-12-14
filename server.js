@@ -3,6 +3,8 @@ require("dotenv").config({ quiet: true });
 const { randomBytes, timingSafeEqual } = require("node:crypto");
 const express = require("express");
 const path = require("path");
+const multer = require("multer");
+const { pipeline } = require("node:stream/promises");
 const bcrypt = require("bcryptjs");
 const session = require("express-session");
 const helmet = require("helmet");
@@ -18,10 +20,92 @@ const {
   decryptField,
   getEncryptionKey,
 } = require("./config/encryption");
+const {
+  deleteStoredFile,
+  getStoredFileStream,
+  getStorageProvider,
+  storeUploadedFile,
+  validateStorageConfiguration,
+} = require("./config/fileStorage");
+const {
+  isAllowedExtensionAndMime,
+  validateUploadedFile,
+} = require("./config/uploadValidation");
+
+const MAX_FILE_SIZE = 20 * 1024 * 1024;
+const MAX_TOTAL_UPLOAD_SIZE = 40 * 1024 * 1024;
+function formatFileSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return "Unknown size";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+const aggregateMemoryStorage = {
+  _handleFile(req, file, callback) {
+    const chunks = [];
+    let fileSize = 0;
+    let finished = false;
+    file.stream.on("data", (chunk) => {
+      if (finished) return;
+      fileSize += chunk.length;
+      req.uploadBytes = (req.uploadBytes || 0) + chunk.length;
+      if (req.uploadBytes > MAX_TOTAL_UPLOAD_SIZE) {
+        finished = true;
+        chunks.length = 0;
+        const error = new Error("The combined upload size must be 40 MB or smaller.");
+        error.code = "LIMIT_TOTAL_FILE_SIZE";
+        callback(error);
+        file.stream.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    file.stream.once("error", (error) => {
+      if (finished) return;
+      finished = true;
+      callback(error);
+    });
+    file.stream.once("end", () => {
+      if (finished) return;
+      finished = true;
+      callback(null, { buffer: Buffer.concat(chunks), size: fileSize });
+    });
+  },
+  _removeFile(req, file, callback) {
+    delete file.buffer;
+    callback(null);
+  },
+};
+
+const uploadFields = multer({
+  storage: aggregateMemoryStorage,
+  limits: {
+    fileSize: MAX_FILE_SIZE,
+    files: 6,
+    fields: 30,
+    fieldSize: 10 * 1024,
+    parts: 40,
+  },
+  fileFilter(req, file, callback) {
+    if (!isAllowedExtensionAndMime(file.originalname, file.mimetype)) {
+      const error = new Error(
+        "Choose a PDF, Word, PowerPoint, Excel, JPG, or PNG file.",
+      );
+      error.code = "INVALID_UPLOAD_TYPE";
+      return callback(error);
+    }
+    callback(null, true);
+  },
+}).fields([
+  { name: "primaryFile", maxCount: 1 },
+  { name: "supportingAttachments", maxCount: 5 },
+]);
 
 function createApp() {
   const encryptionKey = getEncryptionKey();
   encryptionKey.fill(0);
+  validateStorageConfiguration();
 
   const app = express();
   const isProduction = process.env.NODE_ENV === "production";
@@ -59,12 +143,19 @@ function createApp() {
   app.disable("x-powered-by");
   app.set("view engine", "ejs");
   app.set("views", path.join(__dirname, "views"));
+  app.locals.formatFileSize = formatFileSize;
   app.use(
     helmet({
       contentSecurityPolicy: { directives: contentSecurityPolicy },
       strictTransportSecurity: isProduction ? undefined : false,
     }),
   );
+  app.get("/health", (req, res) => {
+    const databaseReady = mongoose.connection.readyState === 1;
+    res.status(databaseReady ? 200 : 503).json({
+      status: databaseReady ? "ok" : "unavailable",
+    });
+  });
   app.use(express.static(path.join(__dirname, "public")));
   app.use(express.urlencoded({ extended: false, limit: "10kb" }));
   app.use(
@@ -109,6 +200,16 @@ function createApp() {
         message: "Too many registration attempts. Please wait and try again.",
       }),
   });
+  const uploadLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (req, res) =>
+      res.status(429).render("error", {
+        message: "Too many uploads. Please wait before submitting more files.",
+      }),
+  });
 
   app.use((req, res, next) => {
     if (!req.session.csrfToken) {
@@ -145,25 +246,68 @@ function createApp() {
     next();
   }
 
-  function requireLogin(req, res, next) {
+  async function getActiveSessionUser(req, res) {
     if (!req.session.user) {
-      return res.redirect("/login");
+      return null;
     }
-    next();
+    const account = await User.findById(req.session.user.id).select(
+      "name role isActive",
+    );
+    if (!account || account.isActive === false) {
+      req.accountDisabled = Boolean(account && account.isActive === false);
+      await new Promise((resolve) => req.session.destroy(() => resolve()));
+      return null;
+    }
+    req.session.user = {
+      id: account._id.toString(),
+      name: account.name,
+      role: account.role,
+    };
+    req.session.user.isActive = account.isActive !== false;
+    res.locals.currentUser = req.session.user;
+    return account;
+  }
+
+  function requireLogin(req, res, next) {
+    getActiveSessionUser(req, res)
+      .then((account) => {
+        if (!account) {
+          res.clearCookie("connect.sid", {
+            httpOnly: true,
+            secure: isProduction,
+            sameSite: "lax",
+            path: "/",
+          });
+          return res.redirect(req.accountDisabled ? "/login?disabled=1" : "/login");
+        }
+        next();
+      })
+      .catch(next);
   }
 
   function requireRole(role) {
     return (req, res, next) => {
-      if (!req.session.user) {
-        return res.redirect("/login");
-      }
-      if (req.session.user.role !== role) {
-        return res.status(403).render("dashboard", {
-          pageTitle: "Access denied",
-          message: "Your account does not have permission to view this page.",
-        });
-      }
-      next();
+      getActiveSessionUser(req, res)
+        .then((account) => {
+          if (!account) {
+            res.clearCookie("connect.sid", {
+              httpOnly: true,
+              secure: isProduction,
+              sameSite: "lax",
+              path: "/",
+            });
+            return res.redirect(req.accountDisabled ? "/login?disabled=1" : "/login");
+          }
+          if (account.role !== role) {
+            return res.status(403).render("dashboard", {
+              pageTitle: "Access denied",
+              message: "Your account does not have permission to view this page.",
+              stats: null,
+            });
+          }
+          next();
+        })
+        .catch(next);
     };
   }
 
@@ -179,12 +323,16 @@ function createApp() {
     });
   }
 
-  function getMaterialFields(body = {}) {
+  function getMaterialFields(body = {}, existing = null) {
     const confidentialNotes = String(body.confidentialNotes || "");
     return {
       title: String(body.title || "").trim(),
       description: String(body.description || "").trim(),
       category: String(body.category || "").trim(),
+      subject: String(body.subject || existing?.subject || "").trim(),
+      gradeLevel: String(body.gradeLevel || existing?.gradeLevel || "").trim(),
+      resourceType: String(body.resourceType || existing?.resourceType || ""),
+      learningObjective: String(body.learningObjective ?? existing?.learningObjective ?? "").trim(),
       confidentialNotes: confidentialNotes.trim() ? confidentialNotes : "",
     };
   }
@@ -199,10 +347,96 @@ function createApp() {
     if (!fields.category || fields.category.length > 60) {
       return "Category is required and must be 60 characters or fewer.";
     }
+    if (!fields.subject || fields.subject.length > 80) {
+      return "Enter a subject or learning area (80 characters or fewer).";
+    }
+    if (!fields.gradeLevel || fields.gradeLevel.length > 40) {
+      return "Enter a grade level (40 characters or fewer).";
+    }
+    if (
+      !["Lesson plan", "Worksheet", "Presentation", "Assessment", "Reading", "Activity", "Other"].includes(fields.resourceType)
+    ) {
+      return "Choose a valid resource type.";
+    }
+    if (fields.learningObjective.length > 500) {
+      return "The learning objective must be 500 characters or fewer.";
+    }
     if (fields.confidentialNotes.length > 2000) {
       return "Confidential notes must be 2000 characters or fewer.";
     }
     return null;
+  }
+
+  function parseMaterialUpload(req, res, next) {
+    const contentLength = Number(req.get("content-length"));
+    if (Number.isFinite(contentLength) && contentLength > MAX_TOTAL_UPLOAD_SIZE + 128 * 1024) {
+      return res.status(413).render("error", {
+        message: "The combined upload size must be 40 MB or smaller.",
+      });
+    }
+    uploadFields(req, res, (error) => {
+      if (error) {
+        const status = ["LIMIT_FILE_SIZE", "LIMIT_TOTAL_FILE_SIZE"].includes(error.code) ? 413 : 400;
+        const message =
+          error.code === "LIMIT_TOTAL_FILE_SIZE"
+            ? "The combined upload size must be 40 MB or smaller."
+            : error.code === "LIMIT_FILE_SIZE"
+            ? "Each file must be 20 MB or smaller."
+            : error.code === "LIMIT_FILE_COUNT"
+              ? "Upload one main file and no more than five supporting files."
+              : error.message || "The uploaded files could not be accepted.";
+        return res.status(status).render("error", { message });
+      }
+
+      const files = [
+        ...(req.files?.primaryFile || []),
+        ...(req.files?.supportingAttachments || []),
+      ];
+      try {
+        for (const file of files) {
+          file.validatedExtension = validateUploadedFile(file);
+        }
+      } catch (validationError) {
+        return res.status(400).render("error", {
+          message: validationError.message,
+        });
+      }
+      next();
+    });
+  }
+
+  async function storeRequestFiles(req) {
+    const saved = [];
+    try {
+      const primaryUpload = req.files?.primaryFile?.[0];
+      const attachments = req.files?.supportingAttachments || [];
+      const primaryFile = primaryUpload
+        ? await storeUploadedFile(primaryUpload, primaryUpload.validatedExtension)
+        : null;
+      if (primaryFile) saved.push(primaryFile);
+
+      const supportingAttachments = [];
+      for (const file of attachments) {
+        const stored = await storeUploadedFile(file, file.validatedExtension);
+        supportingAttachments.push(stored);
+        saved.push(stored);
+      }
+      return { primaryFile, supportingAttachments, saved };
+    } catch (error) {
+      await Promise.allSettled(saved.map((file) => deleteStoredFile(file)));
+      throw error;
+    }
+  }
+
+  async function removeStoredFiles(files = []) {
+    const results = await Promise.allSettled(
+      files.filter(Boolean).map((file) => deleteStoredFile(file)),
+    );
+    const failures = results.filter((result) => result.status === "rejected");
+    if (failures.length) {
+      console.error(`${failures.length} stored material file(s) could not be deleted.`);
+    }
+    return failures.length === 0;
   }
 
   function materialForView(material, canSeePrivateData = true) {
@@ -248,7 +482,10 @@ function createApp() {
     return query;
   }
 
-  async function findViewableMaterial(req) {
+  async function findViewableMaterial(
+    req,
+    { includePrivateData = true, includeReviews = true } = {},
+  ) {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return null;
     }
@@ -258,16 +495,16 @@ function createApp() {
     let canSeePrivateData = user.role === "admin";
 
     if (user.role === "admin") {
-      material = await Material.findById(req.params.id)
-        .select("+confidentialNotes")
-        .populate("contributor", "name");
+      let query = Material.findById(req.params.id);
+      if (includePrivateData) query = query.select("+confidentialNotes");
+      material = await query.populate("contributor", "name");
     } else {
-      material = await Material.findOne({
+      let ownerQuery = Material.findOne({
         _id: req.params.id,
         contributor: user.id,
-      })
-        .select("+confidentialNotes")
-        .populate("contributor", "name");
+      });
+      if (includePrivateData) ownerQuery = ownerQuery.select("+confidentialNotes");
+      material = await ownerQuery.populate("contributor", "name");
 
       if (material) {
         canSeePrivateData = true;
@@ -282,7 +519,7 @@ function createApp() {
       return null;
     }
 
-    if (canSeePrivateData) {
+    if (canSeePrivateData && includeReviews) {
       await material.populate({
         path: "reviews",
         populate: { path: "reviewer", select: "name" },
@@ -311,7 +548,7 @@ function createApp() {
       user.role === "contributor"
         ? { contributor: new mongoose.Types.ObjectId(user.id) }
         : {};
-    const [statusCounts, contributorCount] = await Promise.all([
+    const [statusCounts, contributorCount, recentSubmissions, recentModeration] = await Promise.all([
       Material.aggregate([
         { $match: match },
         { $group: { _id: "$status", count: { $sum: 1 } } },
@@ -319,6 +556,22 @@ function createApp() {
       user.role === "admin"
         ? User.countDocuments({ role: "contributor" })
         : Promise.resolve(null),
+      user.role === "admin"
+        ? Material.find({})
+            .sort({ submittedAt: -1 })
+            .limit(5)
+            .select("title status submittedAt contributor")
+            .populate("contributor", "name")
+            .lean()
+        : Promise.resolve([]),
+      user.role === "admin"
+        ? Review.find({})
+            .sort({ createdAt: -1 })
+            .limit(5)
+            .populate("reviewer", "name")
+            .populate("material", "title")
+            .lean()
+        : Promise.resolve([]),
     ]);
 
     const stats = {
@@ -336,6 +589,8 @@ function createApp() {
     }
     if (user.role === "admin") {
       stats.contributors = contributorCount;
+      stats.recentSubmissions = recentSubmissions;
+      stats.recentModeration = recentModeration;
     }
     return stats;
   }
@@ -401,6 +656,7 @@ function createApp() {
       error: null,
       email: "",
       registered: req.query.registered === "1",
+      disabled: req.query.disabled === "1",
     });
   });
 
@@ -414,6 +670,7 @@ function createApp() {
         error: "Invalid email or password.",
         email,
         registered: false,
+        disabled: false,
       });
 
     if (
@@ -425,7 +682,11 @@ function createApp() {
     }
 
     const user = await User.findOne({ email }).select("+passwordHash");
-    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+    if (
+      !user ||
+      user.isActive === false ||
+      !(await bcrypt.compare(password, user.passwordHash))
+    ) {
       return invalidCredentials();
     }
 
@@ -493,12 +754,92 @@ function createApp() {
   });
 
   app.get("/contributors", requireRole("admin"), async (req, res) => {
-    const contributors = await User.find({ role: "contributor" })
-      .select("name email createdAt")
+    const accounts = await User.find({})
+      .select("name email role isActive createdAt")
       .sort({ name: 1 })
       .lean();
-    res.render("contributors", { contributors });
+    const notices = {
+      activated: "Account activated.",
+      deactivated: "Account deactivated.",
+      role: "Account role updated.",
+    };
+    res.render("contributors", {
+      accounts,
+      notice: notices[req.query.notice] || null,
+      error:
+        req.query.error === "last-admin"
+          ? "The change was blocked because at least one active admin must remain."
+          : null,
+    });
   });
+
+  app.post(
+    "/admin/users/:id/activation",
+    requireRole("admin"),
+    verifyCsrfToken,
+    async (req, res) => {
+      if (!mongoose.isValidObjectId(req.params.id)) {
+        return res.status(404).render("error", { message: "Account not found." });
+      }
+      const account = await User.findById(req.params.id);
+      if (!account) {
+        return res.status(404).render("error", { message: "Account not found." });
+      }
+
+      if (!["activate", "deactivate"].includes(req.body.action)) {
+        return res.status(400).render("error", {
+          message: "Choose whether to activate or deactivate the account.",
+        });
+      }
+      const shouldActivate = req.body.action === "activate";
+      if (!shouldActivate && account.role === "admin" && account.isActive !== false) {
+        const activeAdmins = await User.countDocuments({
+          role: "admin",
+          isActive: { $ne: false },
+        });
+        if (activeAdmins <= 1) {
+          return res.redirect("/contributors?error=last-admin");
+        }
+      }
+
+      account.isActive = shouldActivate;
+      await account.save();
+      res.redirect(`/contributors?notice=${shouldActivate ? "activated" : "deactivated"}`);
+    },
+  );
+
+  app.post(
+    "/admin/users/:id/role",
+    requireRole("admin"),
+    verifyCsrfToken,
+    async (req, res) => {
+      if (!mongoose.isValidObjectId(req.params.id)) {
+        return res.status(404).render("error", { message: "Account not found." });
+      }
+      const account = await User.findById(req.params.id);
+      if (!account) {
+        return res.status(404).render("error", { message: "Account not found." });
+      }
+
+      const role = String(req.body.role || "");
+      if (!["admin", "contributor"].includes(role)) {
+        return res.status(400).render("error", { message: "Choose a valid account role." });
+      }
+      if (account.role === "admin" && role !== "admin" && account.isActive !== false) {
+        const activeAdmins = await User.countDocuments({
+          role: "admin",
+          isActive: { $ne: false },
+        });
+        if (activeAdmins <= 1) {
+          return res.redirect("/contributors?error=last-admin");
+        }
+      }
+
+      account.role = role;
+      await account.save();
+      res.redirect("/contributors?notice=role");
+    },
+  );
 
   async function renderMaterialList(req, res, library = false) {
     const isAdmin = req.session.user.role === "admin";
@@ -510,6 +851,16 @@ function createApp() {
     )
       .trim()
       .slice(0, 60);
+    const subject = (typeof req.query.subject === "string" ? req.query.subject : "")
+      .trim()
+      .slice(0, 80);
+    const gradeLevel = (
+      typeof req.query.gradeLevel === "string" ? req.query.gradeLevel : ""
+    )
+      .trim()
+      .slice(0, 40);
+    const resourceType =
+      typeof req.query.resourceType === "string" ? req.query.resourceType : "";
     const requestedStatus =
       typeof req.query.status === "string" ? req.query.status : "";
     const allowedStatuses = [
@@ -543,6 +894,13 @@ function createApp() {
     if (category) {
       filter.category = category;
     }
+    if (subject) filter.subject = subject;
+    if (gradeLevel) filter.gradeLevel = gradeLevel;
+    if (
+      ["Lesson plan", "Worksheet", "Presentation", "Assessment", "Reading", "Activity", "Other"].includes(resourceType)
+    ) {
+      filter.resourceType = resourceType;
+    }
     if (status) {
       filter.status = status;
     }
@@ -552,9 +910,11 @@ function createApp() {
       : isAdmin
         ? {}
         : { contributor: req.session.user.id };
-    const [totalResults, categories] = await Promise.all([
+    const [totalResults, categories, subjects, gradeLevels] = await Promise.all([
       Material.countDocuments(filter),
       Material.distinct("category", categoryFilter),
+      Material.distinct("subject", categoryFilter),
+      Material.distinct("gradeLevel", categoryFilter),
     ]);
     const totalPages = Math.max(1, Math.ceil(totalResults / pageSize));
     const page = Math.min(Math.max(1, requestedPage), totalPages);
@@ -589,6 +949,9 @@ function createApp() {
       const params = new URLSearchParams();
       if (search) params.set("q", search);
       if (category) params.set("category", category);
+      if (subject) params.set("subject", subject);
+      if (gradeLevel) params.set("gradeLevel", gradeLevel);
+      if (resourceType) params.set("resourceType", resourceType);
       if (status) params.set("status", status);
       params.set("sort", sort);
       params.set("page", String(targetPage));
@@ -601,6 +964,11 @@ function createApp() {
       categories: categories.sort((left, right) => left.localeCompare(right)),
       search,
       category,
+      subject,
+      gradeLevel,
+      resourceType,
+      subjects: subjects.filter(Boolean).sort((a, b) => a.localeCompare(b)),
+      gradeLevels: gradeLevels.filter(Boolean).sort((a, b) => a.localeCompare(b)),
       status,
       sort,
       page,
@@ -612,6 +980,7 @@ function createApp() {
       notice: notices[req.query.notice] || null,
       isAdmin,
       isLibrary: library,
+      formatFileSize,
     });
   }
 
@@ -633,6 +1002,10 @@ function createApp() {
         title: "",
         description: "",
         category: "",
+        subject: "",
+        gradeLevel: "",
+        resourceType: "Other",
+        learningObjective: "",
         confidentialNotes: "",
       },
       error: null,
@@ -644,14 +1017,16 @@ function createApp() {
   app.post(
     "/materials",
     requireRole("contributor"),
+    uploadLimiter,
+    parseMaterialUpload,
     verifyCsrfToken,
     async (req, res) => {
       const fields = getMaterialFields(req.body);
       const error = validateMaterialFields(fields);
-      if (error) {
+      if (error || !req.files?.primaryFile?.[0]) {
         return res.status(400).render("material-form", {
           material: fields,
-          error,
+          error: error || "Attach one primary learning resource file to submit.",
           isEdit: false,
           canDelete: false,
         });
@@ -673,16 +1048,36 @@ function createApp() {
         });
       }
 
-      const materialData = {
-        ...publicFields,
-        contributor: req.session.user.id,
-        status: "pending",
-      };
-      if (encryptedNotes) {
-        materialData.confidentialNotes = encryptedNotes;
+      let storedFiles;
+      try {
+        storedFiles = await storeRequestFiles(req);
+      } catch {
+        return res.status(503).render("material-form", {
+          material: fields,
+          error: "The files could not be stored securely. Please try again.",
+          isEdit: false,
+          canDelete: false,
+        });
       }
-      const material = await Material.create(materialData);
-      res.redirect(`/materials/${material._id}?notice=created`);
+
+      try {
+        const materialData = {
+          ...publicFields,
+          contributor: req.session.user.id,
+          status: "pending",
+          submittedAt: new Date(),
+          primaryFile: storedFiles.primaryFile,
+          supportingAttachments: storedFiles.supportingAttachments,
+        };
+        if (encryptedNotes) {
+          materialData.confidentialNotes = encryptedNotes;
+        }
+        const material = await Material.create(materialData);
+        res.redirect(`/materials/${material._id}?notice=created`);
+      } catch (createError) {
+        await removeStoredFiles(storedFiles.saved);
+        throw createError;
+      }
     },
   );
 
@@ -709,7 +1104,7 @@ function createApp() {
         material: materialForView(material),
         error: null,
         isEdit: true,
-        canDelete: material.status === "pending",
+        canDelete: true,
       });
     },
   );
@@ -717,6 +1112,8 @@ function createApp() {
   app.post(
     "/materials/:id/edit",
     requireRole("contributor"),
+    uploadLimiter,
+    parseMaterialUpload,
     verifyCsrfToken,
     async (req, res) => {
       const material = await findAccessibleMaterial(req, false, true);
@@ -734,14 +1131,18 @@ function createApp() {
         });
       }
 
-      const fields = getMaterialFields(req.body);
-      const error = validateMaterialFields(fields);
+      const fields = getMaterialFields(req.body, material);
+      const error = validateMaterialFields(fields) ||
+        ((material.supportingAttachments?.length || 0) +
+          (req.files?.supportingAttachments?.length || 0) > 5
+          ? "A material can have no more than five supporting attachments. Remove an existing attachment before adding another."
+          : null);
       if (error) {
         return res.status(400).render("material-form", {
           material: { ...materialForView(material), ...fields },
           error,
           isEdit: true,
-          canDelete: material.status === "pending",
+          canDelete: true,
         });
       }
 
@@ -757,38 +1158,169 @@ function createApp() {
           error:
             "Confidential notes could not be saved. Configure a valid FIELD_ENCRYPTION_KEY and try again.",
           isEdit: true,
-          canDelete: material.status === "pending",
+          canDelete: true,
         });
       }
 
+      let storedFiles;
+      try {
+        storedFiles = await storeRequestFiles(req);
+      } catch {
+        return res.status(503).render("material-form", {
+          material: { ...materialForView(material), ...fields },
+          error: "The files could not be stored securely. Please try again.",
+          isEdit: true,
+          canDelete: true,
+        });
+      }
+
+      const previousPrimaryFile = material.primaryFile;
       material.set(publicFields);
       material.confidentialNotes = encryptedNotes;
+      if (storedFiles.primaryFile) {
+        material.primaryFile = storedFiles.primaryFile;
+      }
+      material.supportingAttachments.push(...storedFiles.supportingAttachments);
+      material.submittedAt = new Date();
       if (["revision_requested", "approved"].includes(material.status)) {
         material.status = "pending";
+        material.publishedAt = null;
       }
-      await material.save();
+      try {
+        await material.save();
+      } catch (saveError) {
+        await removeStoredFiles(storedFiles.saved);
+        throw saveError;
+      }
+      if (storedFiles.primaryFile && previousPrimaryFile) {
+        await removeStoredFiles([previousPrimaryFile]);
+      }
       res.redirect(`/materials/${material._id}?notice=saved`);
     },
   );
 
   app.post(
     "/materials/:id/delete",
-    requireRole("contributor"),
+    requireLogin,
     verifyCsrfToken,
     async (req, res) => {
-      const material = await Material.findOneAndDelete({
-        _id: mongoose.isValidObjectId(req.params.id) ? req.params.id : null,
-        contributor: req.session.user.id,
-        status: "pending",
-      });
+      if (!mongoose.isValidObjectId(req.params.id)) {
+        return res.status(404).render("error", { message: "Material not found." });
+      }
+      const filter = { _id: req.params.id };
+      if (req.session.user.role !== "admin") {
+        filter.contributor = req.session.user.id;
+      }
+      const material = await Material.findOneAndDelete(filter);
       if (!material) {
         return res.status(404).render("error", {
-          message:
-            "Pending material not found or you do not have permission to delete it.",
+          message: "Material not found or you do not have permission to delete it.",
         });
       }
-      await Review.deleteMany({ material: material._id });
+      const [reviewCleanup, fileCleanup] = await Promise.allSettled([
+        Review.deleteMany({ material: material._id }),
+        removeStoredFiles([
+          material.primaryFile,
+          ...(material.supportingAttachments || []),
+        ]),
+      ]);
+      const cleanupFailed =
+        reviewCleanup.status === "rejected" ||
+        fileCleanup.status === "rejected" ||
+        fileCleanup.value === false;
+      if (reviewCleanup.status === "rejected") {
+        console.error("Related material reviews could not be deleted.");
+      }
+      if (cleanupFailed) {
+        return res.status(503).render("error", {
+          message: "The material was deleted, but cleanup of related reviews or stored files could not be completed. Please contact an administrator.",
+        });
+      }
       res.redirect("/materials?notice=deleted");
+    },
+  );
+
+  app.post(
+    "/materials/:id/attachments/:fileId/delete",
+    requireLogin,
+    verifyCsrfToken,
+    async (req, res) => {
+      if (
+        !mongoose.isValidObjectId(req.params.id) ||
+        !mongoose.isValidObjectId(req.params.fileId)
+      ) {
+        return res.status(404).render("error", { message: "Attachment not found." });
+      }
+      const filter = { _id: req.params.id };
+      if (req.session.user.role !== "admin") {
+        filter.contributor = req.session.user.id;
+      }
+      const material = await Material.findOne(filter);
+      const attachment = material?.supportingAttachments.id(req.params.fileId);
+      if (!material || !attachment) {
+        return res.status(404).render("error", {
+          message: "Attachment not found or you do not have permission to remove it.",
+        });
+      }
+
+      const storedAttachment = attachment.toObject();
+      material.supportingAttachments.pull(req.params.fileId);
+      await material.save();
+      try {
+        await deleteStoredFile(storedAttachment);
+      } catch {
+        console.error("A removed material attachment could not be deleted from storage.");
+        return res.status(503).render("error", {
+          message: "The attachment was removed from the material, but its stored copy could not be deleted. Please contact an administrator.",
+        });
+      }
+      res.redirect(`/materials/${material._id}?notice=attachment_removed`);
+    },
+  );
+
+  app.get(
+    "/materials/:id/files/:fileId/:action",
+    requireLogin,
+    async (req, res, next) => {
+      try {
+        if (!["preview", "download"].includes(req.params.action)) {
+          return res.status(404).render("error", { message: "File not found." });
+        }
+        const result = await findViewableMaterial(req, {
+          includePrivateData: false,
+          includeReviews: false,
+        });
+        const files = result
+          ? [result.material.primaryFile, ...(result.material.supportingAttachments || [])]
+          : [];
+        const file = files.find(
+          (item) => item && item._id.toString() === req.params.fileId,
+        );
+        if (!file) {
+          return res.status(404).render("error", { message: "File not found." });
+        }
+
+        const inlineTypes = new Set(["application/pdf", "image/jpeg", "image/png"]);
+        if (req.params.action === "preview" && !inlineTypes.has(file.mimeType)) {
+          return res.status(415).render("error", {
+            message: "This file type cannot be previewed in the browser. Download it instead.",
+          });
+        }
+
+        const safeName = file.originalName.replace(/[\r\n"\\]/g, "_");
+        const disposition = req.params.action === "preview" ? "inline" : "attachment";
+        res.set({
+          "Content-Type": file.mimeType,
+          "Content-Length": String(file.size),
+          "Content-Disposition": `${disposition}; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(file.originalName)}`,
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "private, no-store",
+        });
+        const stream = await getStoredFileStream(file);
+        await pipeline(stream, res);
+      } catch (error) {
+        next(error);
+      }
     },
   );
 
@@ -810,6 +1342,7 @@ function createApp() {
           created: "Material submitted for review.",
           saved: "Material changes saved and submitted for review.",
           reviewed: "Moderation decision saved.",
+          attachment_removed: "attachment_removed",
         }[req.query.notice] || null,
       isAdmin: req.session.user.role === "admin",
       canEdit:
@@ -817,10 +1350,10 @@ function createApp() {
         canSeePrivateData &&
         ["pending", "revision_requested", "approved"].includes(material.status),
       canDelete:
-        req.session.user.role === "contributor" &&
-        canSeePrivateData &&
-        material.status === "pending",
+        canSeePrivateData,
       showReviewHistory: canSeePrivateData,
+      canRemoveAttachments: canSeePrivateData,
+      formatFileSize,
       error: null,
     });
   });
@@ -850,8 +1383,10 @@ function createApp() {
         error = "Choose a valid moderation decision.";
       } else if (comment.length > 1000) {
         error = "Moderation comments must be 1000 characters or fewer.";
-      } else if (decision === "revision_requested" && !comment) {
-        error = "Add a comment explaining the requested revision.";
+      } else if (["rejected", "revision_requested"].includes(decision) && !comment) {
+        error = decision === "rejected"
+          ? "Add a comment explaining why this material was rejected."
+          : "Add a comment explaining the requested revision.";
       }
 
       if (error) {
@@ -866,6 +1401,8 @@ function createApp() {
           canEdit: false,
           canDelete: false,
           showReviewHistory: true,
+          canRemoveAttachments: true,
+          formatFileSize,
           error,
         });
       }
@@ -877,6 +1414,7 @@ function createApp() {
         comment,
       });
       material.status = decision;
+      material.publishedAt = decision === "approved" ? new Date() : null;
       await material.save();
       res.redirect(`/materials/${material._id}?notice=reviewed`);
     },

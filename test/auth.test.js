@@ -243,3 +243,62 @@ test("admin can access admin routes but not contributor-only routes", async () =
   });
   assert.equal(contributorPage.status, 403);
 });
+
+test("admins can manage accounts, disabled users cannot sign in, and the last active admin is protected", async () => {
+  const { user: administrator, email, password } = await createAccount("admin");
+  const adminLogin = await postForm("/login", { email, password });
+  const adminCookie = getSessionCookie(adminLogin);
+  const { user: contributor, email: contributorEmail, password: contributorPassword } = await createAccount("contributor");
+  const contributorLogin = await postForm("/login", {
+    email: contributorEmail,
+    password: contributorPassword,
+  });
+  const contributorCookie = getSessionCookie(contributorLogin);
+
+  const accountList = await fetch(baseUrl + "/contributors", {
+    headers: { Cookie: adminCookie },
+  });
+  const accountHtml = await accountList.text();
+  assert.equal(accountList.status, 200);
+  assert.match(accountHtml, new RegExp(contributorEmail));
+  assert.doesNotMatch(accountHtml, /passwordHash|FIELD_ENCRYPTION_KEY/);
+
+  const forbiddenManagement = await postForm(
+    `/admin/users/${contributor._id}/activation`,
+    { action: "deactivate" },
+    contributorCookie,
+  );
+  assert.equal(forbiddenManagement.status, 403);
+
+  const deactivation = await postForm(
+    `/admin/users/${contributor._id}/activation`,
+    { action: "deactivate" },
+    adminCookie,
+  );
+  assert.equal(deactivation.status, 302);
+  const disabledLogin = await postForm("/login", {
+    email: contributorEmail,
+    password: contributorPassword,
+  });
+  assert.equal(disabledLogin.status, 401);
+  assert.match(await disabledLogin.text(), /Invalid email or password/);
+  const disabledSession = await fetch(baseUrl + "/dashboard", {
+    headers: { Cookie: contributorCookie },
+    redirect: "manual",
+  });
+  assert.equal(disabledSession.status, 302);
+  assert.equal(disabledSession.headers.get("location"), "/login?disabled=1");
+
+  await User.updateMany(
+    { role: "admin", _id: { $ne: administrator._id } },
+    { $set: { isActive: false } },
+  );
+  const demotion = await postForm(
+    `/admin/users/${administrator._id}/role`,
+    { role: "contributor" },
+    adminCookie,
+  );
+  assert.equal(demotion.status, 302);
+  assert.equal(demotion.headers.get("location"), "/contributors?error=last-admin");
+  assert.equal((await User.findById(administrator._id)).role, "admin");
+});

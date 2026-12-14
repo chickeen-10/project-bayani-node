@@ -1,6 +1,4 @@
-// Fictional fixtures for manual development use. This file is not imported by the app.
-// Materials reference contributors by email; reviews reference materials by title and
-// reviewers by email so a manual seed script can resolve the ObjectId relationships.
+// Fictional fixtures used only by the explicit `npm run seed:demo` command.
 
 const users = [
   {
@@ -8,7 +6,6 @@ const users = [
     email: "maya.santos@example.test",
     role: "contributor",
   },
-  { name: "Noah Reyes", email: "noah.reyes@example.test", role: "admin" },
 ];
 
 const materials = [
@@ -17,6 +14,21 @@ const materials = [
     description:
       "A practical fictional guide to planning a small shared garden.",
     category: "Community Learning",
+    subject: "Science",
+    gradeLevel: "Grade 5",
+    resourceType: "Activity",
+    learningObjective: "Plan a shared garden and explain how plants meet their needs.",
+    contributorEmail: "maya.santos@example.test",
+  },
+  {
+    title: "Community Water Conservation",
+    description:
+      "A fictional classroom activity about saving water at home and at school.",
+    category: "Environmental Learning",
+    subject: "Science",
+    gradeLevel: "Grade 6",
+    resourceType: "Worksheet",
+    learningObjective: "Identify practical ways to conserve water in the community.",
     contributorEmail: "maya.santos@example.test",
   },
 ];
@@ -24,10 +36,14 @@ const materials = [
 const reviews = [
   {
     materialTitle: "Growing a Community Garden",
-    reviewerEmail: "noah.reyes@example.test",
     decision: "revision_requested",
     comment:
       "Please add a short section about maintaining the garden together.",
+  },
+  {
+    materialTitle: "Community Water Conservation",
+    decision: "approved",
+    comment: "Ready to share with the learning community.",
   },
 ];
 

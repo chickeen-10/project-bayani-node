@@ -10,7 +10,7 @@
 <body class="bg-light">
   <%- include('partials/navigation') %>
   <main class="container py-5">
-    <% if (notice) { %><div class="alert alert-success" role="status"><%= notice %></div><% } %>
+    <% if (notice) { %><div class="alert alert-success" role="status"><%= notice === 'attachment_removed' ? 'Supporting attachment removed.' : notice %></div><% } %>
     <% if (error) { %><div class="alert alert-danger" role="alert"><%= error %></div><% } %>
     <% const badge = { pending: 'text-bg-warning', approved: 'text-bg-success', rejected: 'text-bg-danger', revision_requested: 'text-bg-info' }[material.status] || 'text-bg-secondary'; %>
     <div class="row g-4">
@@ -27,7 +27,27 @@
               <p class="small text-secondary">Published <%= material.publishedAt ? new Date(material.publishedAt).toLocaleDateString() : new Date(material.createdAt).toLocaleDateString() %> · Approved for the Materials Library</p>
             <% } %>
             <hr>
+            <dl class="row mb-4">
+              <dt class="col-sm-4">Subject / learning area</dt><dd class="col-sm-8"><%= material.subject || 'General' %></dd>
+              <dt class="col-sm-4">Grade level</dt><dd class="col-sm-8"><%= material.gradeLevel || 'All levels' %></dd>
+              <dt class="col-sm-4">Resource type</dt><dd class="col-sm-8"><%= material.resourceType || 'Other' %></dd>
+              <% if (material.learningObjective) { %><dt class="col-sm-4">Learning objective</dt><dd class="col-sm-8 preserve-whitespace"><%= material.learningObjective %></dd><% } %>
+            </dl>
             <p class="mb-4 preserve-whitespace"><%= material.description %></p>
+            <% const files = [...(material.primaryFile ? [{ file: material.primaryFile, primary: true }] : []), ...(material.supportingAttachments || []).map((file) => ({ file, primary: false }))]; %>
+            <% if (files.length) { %>
+              <section class="border rounded-3 p-3 mb-4">
+                <h2 class="h5 fw-bold">Learning resource files</h2>
+                <ul class="list-group list-group-flush">
+                  <% files.forEach(({ file, primary }) => { const fileId = file._id || file.id; const base = `/materials/${material._id}/files/${fileId}`; const previewable = ['application/pdf', 'image/jpeg', 'image/png'].includes(file.mimeType); %>
+                    <li class="list-group-item px-0 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                      <span><strong><%= file.originalName %></strong><span class="d-block small text-secondary"><%= primary ? 'Main file' : 'Supporting attachment' %> · <%= file.extension.toUpperCase() %> · <%= formatFileSize(file.size) %></span></span>
+                      <span class="d-flex gap-2"><% if (previewable) { %><a class="btn btn-sm btn-outline-secondary" href="<%= base %>/preview" target="_blank" rel="noopener">Preview</a><% } %><a class="btn btn-sm btn-primary" href="<%= base %>/download">Download</a><% if (!primary && canRemoveAttachments) { %><form action="/materials/<%= material._id %>/attachments/<%= fileId %>/delete" method="post" data-confirm="Remove this supporting attachment? This cannot be undone."><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-sm btn-outline-danger" type="submit">Remove</button></form><% } %></span>
+                    </li>
+                  <% }); %>
+                </ul>
+              </section>
+            <% } else { %><p class="small text-secondary">No files attached.</p><% } %>
             <% if (material.confidentialNotes) { %>
               <section class="border rounded-3 bg-light p-3 mb-4">
                 <h2 class="h6 fw-bold">Confidential notes</h2>
@@ -36,9 +56,9 @@
             <% } %>
             <% if (canEdit) { %><a class="btn btn-primary rounded-pill px-4" href="/materials/<%= material._id %>/edit">Edit material</a><% } %>
             <% if (canDelete) { %>
-              <form class="d-inline" action="/materials/<%= material._id %>/delete" method="post" data-confirm="Delete this pending material? This cannot be undone.">
+              <form class="d-inline" action="/materials/<%= material._id %>/delete" method="post" data-confirm="Delete this material and its uploaded files? This cannot be undone.">
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                <button class="btn btn-outline-danger rounded-pill px-4" type="submit">Delete</button>
+                <button class="btn btn-outline-danger rounded-pill px-4" type="submit">Delete material</button>
               </form>
             <% } %>
           </div>

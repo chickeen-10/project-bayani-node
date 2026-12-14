@@ -24,20 +24,48 @@
               <p class="text-secondary">Your material will be submitted with pending status for admin review.</p>
             <% } %>
             <% if (error) { %><div class="alert alert-danger" role="alert"><%= error %></div><% } %>
-            <form action="<%= isEdit ? `/materials/${material._id}/edit` : '/materials' %>" method="post">
+            <form action="<%= isEdit ? `/materials/${material._id}/edit` : '/materials' %>" method="post" enctype="multipart/form-data">
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <div class="mb-3">
                 <label class="form-label" for="title">Title</label>
                 <input class="form-control form-control-lg" id="title" name="title" type="text" maxlength="150" value="<%= material.title %>" required>
               </div>
               <div class="mb-3">
+                <label class="form-label" for="subject">Subject / learning area</label>
+                <input class="form-control" id="subject" name="subject" type="text" maxlength="80" value="<%= material.subject || '' %>" required>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="gradeLevel">Grade level</label>
+                <input class="form-control" id="gradeLevel" name="gradeLevel" type="text" maxlength="40" value="<%= material.gradeLevel || '' %>" placeholder="e.g. Grade 6 or All levels" required>
+              </div>
+              <div class="mb-3">
                 <label class="form-label" for="category">Category</label>
                 <input class="form-control" id="category" name="category" type="text" maxlength="60" value="<%= material.category %>" required>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="resourceType">Resource type</label>
+                <select class="form-select" id="resourceType" name="resourceType" required>
+                  <% ['Lesson plan', 'Worksheet', 'Presentation', 'Assessment', 'Reading', 'Activity', 'Other'].forEach((type) => { %><option value="<%= type %>" <%= material.resourceType === type ? 'selected' : '' %>><%= type %></option><% }); %>
+                </select>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="learningObjective">Curriculum competency or learning objective <span class="text-secondary">(optional)</span></label>
+                <textarea class="form-control" id="learningObjective" name="learningObjective" rows="3" maxlength="500"><%= material.learningObjective || '' %></textarea>
               </div>
               <div class="mb-4">
                 <label class="form-label" for="description">Description</label>
                 <textarea class="form-control" id="description" name="description" rows="7" maxlength="3000" required><%= material.description %></textarea>
                 <div class="form-text">Maximum 3000 characters.</div>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="primaryFile">Main learning resource <%= isEdit ? '(optional replacement)' : '' %></label>
+                <input class="form-control" id="primaryFile" name="primaryFile" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png" <%= isEdit ? '' : 'required' %>>
+                <div class="form-text"><%= material.primaryFile ? `Current file: ${material.primaryFile.originalName}` : 'PDF, Word, PowerPoint, Excel, JPG, or PNG. Maximum 20 MB.' %></div>
+              </div>
+              <div class="mb-4">
+                <label class="form-label" for="supportingAttachments">Supporting attachments <span class="text-secondary">(optional, up to five)</span></label>
+                <input class="form-control" id="supportingAttachments" name="supportingAttachments" type="file" multiple accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png">
+                <div class="form-text">Each file can be up to 20 MB. Existing attachments are kept when you edit.</div>
               </div>
               <div class="mb-4">
                 <label class="form-label" for="confidentialNotes">Confidential notes <span class="text-secondary">(optional)</span></label>
@@ -49,10 +77,26 @@
                 <a class="btn btn-outline-secondary rounded-pill px-4" href="<%= isEdit ? `/materials/${material._id}` : '/materials' %>">Cancel</a>
               </div>
             </form>
+            <% if (isEdit && material.supportingAttachments && material.supportingAttachments.length) { %>
+              <section class="border rounded-3 p-3 mt-4">
+                <h2 class="h5 fw-bold">Current supporting attachments</h2>
+                <ul class="list-group list-group-flush">
+                  <% material.supportingAttachments.forEach((file) => { %>
+                    <li class="list-group-item px-0 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                      <span><%= file.originalName %><span class="d-block small text-secondary"><%= file.extension.toUpperCase() %> · <%= formatFileSize(file.size) %></span></span>
+                      <form action="/materials/<%= material._id %>/attachments/<%= file._id %>/delete" method="post" data-confirm="Remove this supporting attachment? This cannot be undone.">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <button class="btn btn-sm btn-outline-danger" type="submit">Remove attachment</button>
+                      </form>
+                    </li>
+                  <% }); %>
+                </ul>
+              </section>
+            <% } %>
             <% if (isEdit && canDelete) { %>
-              <form class="mt-3" action="/materials/<%= material._id %>/delete" method="post" data-confirm="Delete this pending material? This cannot be undone.">
+              <form class="mt-3" action="/materials/<%= material._id %>/delete" method="post" data-confirm="Delete this material and its uploaded files? This cannot be undone.">
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                <button class="btn btn-link text-danger px-0" type="submit">Delete pending material</button>
+                <button class="btn btn-link text-danger px-0" type="submit">Delete material</button>
               </form>
             <% } %>
           </div>

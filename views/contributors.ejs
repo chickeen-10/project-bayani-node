@@ -12,22 +12,43 @@
   <main class="container py-5">
     <div class="mb-4">
       <span class="section-kicker">ADMIN</span>
-      <h1 class="h2 fw-bold mt-2 mb-1">Contributors</h1>
-      <p class="text-secondary mb-0">Registered contributor accounts.</p>
+      <h1 class="h2 fw-bold mt-2 mb-1">Contributor and account management</h1>
+      <p class="text-secondary mb-0">Manage account access and roles. Passwords and private notes are never shown here.</p>
     </div>
-    <% if (contributors.length === 0) { %>
-      <div class="card border-0 shadow-sm rounded-4"><div class="card-body p-4 text-secondary">No contributors have registered yet.</div></div>
+    <% if (notice) { %><div class="alert alert-success" role="status"><%= notice %></div><% } %>
+    <% if (error) { %><div class="alert alert-danger" role="alert"><%= error %></div><% } %>
+    <% if (accounts.length === 0) { %>
+      <div class="card border-0 shadow-sm rounded-4"><div class="card-body p-4 text-secondary">No accounts found.</div></div>
     <% } else { %>
       <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
         <div class="table-responsive">
           <table class="table table-hover align-middle mb-0">
-            <thead class="table-light"><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Joined</th></tr></thead>
+            <thead class="table-light"><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Account status</th><th scope="col">Joined</th><th scope="col">Manage</th></tr></thead>
             <tbody>
-              <% contributors.forEach((contributor) => { %>
+              <% accounts.forEach((account) => { %>
                 <tr>
-                  <td><%= contributor.name %></td>
-                  <td><%= contributor.email %></td>
-                  <td><%= new Date(contributor.createdAt).toLocaleDateString() %></td>
+                  <td><%= account.name %></td>
+                  <td><%= account.email %></td>
+                  <td><span class="badge text-bg-secondary"><%= account.role %></span></td>
+                  <td><span class="badge <%= account.isActive === false ? 'text-bg-danger' : 'text-bg-success' %>"><%= account.isActive === false ? 'Disabled' : 'Active' %></span></td>
+                  <td><%= new Date(account.createdAt).toLocaleDateString() %></td>
+                  <td>
+                    <div class="d-flex flex-wrap gap-2">
+                      <form action="/admin/users/<%= account._id %>/activation" method="post" data-confirm="<%= account.isActive === false ? 'Activate' : 'Deactivate' %> this account?">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <input type="hidden" name="action" value="<%= account.isActive === false ? 'activate' : 'deactivate' %>">
+                        <button class="btn btn-sm btn-outline-<%= account.isActive === false ? 'success' : 'danger' %>" type="submit"><%= account.isActive === false ? 'Activate' : 'Deactivate' %></button>
+                      </form>
+                      <form action="/admin/users/<%= account._id %>/role" method="post" class="d-flex gap-1">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <select class="form-select form-select-sm" name="role" aria-label="Role for <%= account.name %>">
+                          <option value="contributor" <%= account.role === 'contributor' ? 'selected' : '' %>>Contributor</option>
+                          <option value="admin" <%= account.role === 'admin' ? 'selected' : '' %>>Admin</option>
+                        </select>
+                        <button class="btn btn-sm btn-outline-dark" type="submit">Save role</button>
+                      </form>
+                    </div>
+                  </td>
                 </tr>
               <% }); %>
             </tbody>
@@ -36,5 +57,6 @@
       </div>
     <% } %>
   </main>
+  <script src="/app.js" defer></script>
 </body>
 </html>

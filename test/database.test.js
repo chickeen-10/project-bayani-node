@@ -170,4 +170,8 @@ test("Express landing page starts and renders successfully", async () => {
 
   assert.equal(response.status, 200);
   assert.match(html, /Project Bayani/);
+
+  const health = await fetch(`http://127.0.0.1:${port}/health`);
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { status: "ok" });
 });

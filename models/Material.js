@@ -9,6 +9,24 @@ const encryptedTextSchema = new mongoose.Schema(
   { _id: false },
 );
 
+const storedFileSchema = new mongoose.Schema(
+  {
+    storageProvider: {
+      type: String,
+      enum: ["local", "cloudinary"],
+      required: true,
+    },
+    storageKey: { type: String, required: true, maxlength: 300 },
+    storageVersion: { type: String, default: "", maxlength: 40 },
+    originalName: { type: String, required: true, maxlength: 120 },
+    mimeType: { type: String, required: true, maxlength: 120 },
+    extension: { type: String, required: true, maxlength: 8 },
+    size: { type: Number, required: true, min: 1, max: 20 * 1024 * 1024 },
+    uploadedAt: { type: Date, required: true, default: Date.now },
+  },
+  { timestamps: false },
+);
+
 const materialSchema = new mongoose.Schema(
   {
     title: {
@@ -28,6 +46,52 @@ const materialSchema = new mongoose.Schema(
       default: undefined,
       select: false,
     },
+    subject: {
+      type: String,
+      trim: true,
+      maxlength: [80, "Subject cannot be longer than 80 characters."],
+      default: "General",
+    },
+    gradeLevel: {
+      type: String,
+      trim: true,
+      maxlength: [40, "Grade level cannot be longer than 40 characters."],
+      default: "All levels",
+    },
+    resourceType: {
+      type: String,
+      enum: [
+        "Lesson plan",
+        "Worksheet",
+        "Presentation",
+        "Assessment",
+        "Reading",
+        "Activity",
+        "Other",
+      ],
+      default: "Other",
+      required: true,
+    },
+    learningObjective: {
+      type: String,
+      trim: true,
+      maxlength: [500, "Learning objective cannot be longer than 500 characters."],
+      default: "",
+    },
+    primaryFile: {
+      type: storedFileSchema,
+      default: undefined,
+    },
+    supportingAttachments: {
+      type: [storedFileSchema],
+      default: [],
+      validate: [
+        (files) => files.length <= 5,
+        "A material can have no more than five supporting attachments.",
+      ],
+    },
+    submittedAt: { type: Date, default: Date.now },
+    publishedAt: { type: Date, default: null },
     category: {
       type: String,
       required: [true, "Category is required."],

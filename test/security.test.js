@@ -9,6 +9,9 @@ const previousMongoUri = process.env.MONGODB_URI;
 const previousSessionSecret = process.env.SESSION_SECRET;
 const previousEncryptionKey = process.env.FIELD_ENCRYPTION_KEY;
 const previousNodeEnv = process.env.NODE_ENV;
+const previousCloudinaryCloudName = process.env.CLOUDINARY_CLOUD_NAME;
+const previousCloudinaryApiKey = process.env.CLOUDINARY_API_KEY;
+const previousCloudinaryApiSecret = process.env.CLOUDINARY_API_SECRET;
 const testSessionSecret = "security-test-session-secret-with-at-least-32-chars";
 const testEncryptionKey = "fedcba9876543210".repeat(4);
 let mongoServer;
@@ -76,6 +79,9 @@ after(async () => {
     ["SESSION_SECRET", previousSessionSecret],
     ["FIELD_ENCRYPTION_KEY", previousEncryptionKey],
     ["NODE_ENV", previousNodeEnv],
+    ["CLOUDINARY_CLOUD_NAME", previousCloudinaryCloudName],
+    ["CLOUDINARY_API_KEY", previousCloudinaryApiKey],
+    ["CLOUDINARY_API_SECRET", previousCloudinaryApiSecret],
   ]) {
     if (previousValue === undefined) {
       delete process.env[name];
@@ -201,6 +207,9 @@ test("registration and login endpoints enforce their rate limits", async () => {
 });
 
 test("production sessions trust one proxy hop and set Secure cookies", async () => {
+  process.env.CLOUDINARY_CLOUD_NAME = "test-cloud";
+  process.env.CLOUDINARY_API_KEY = "test-key";
+  process.env.CLOUDINARY_API_SECRET = "test-secret";
   process.env.NODE_ENV = "production";
   const createApp = require("../server");
   const productionApp = createApp();

@@ -23,7 +23,7 @@
 
     <% if (notice) { %><div class="alert alert-success" role="status"><%= notice %></div><% } %>
 
-    <form class="card card-body border-0 shadow-sm rounded-4 mb-4" action="/materials" method="get">
+    <form class="card card-body border-0 shadow-sm rounded-4 mb-4" action="<%= isLibrary ? '/library' : '/materials' %>" method="get">
       <div class="row g-2 align-items-end">
         <div class="col-12 col-md-<%= isAdmin && !isLibrary ? 4 : 5 %>">
           <label class="form-label" for="q">Search materials</label>
@@ -37,6 +37,18 @@
               <option value="<%= item %>" <%= category === item ? 'selected' : '' %>><%= item %></option>
             <% }); %>
           </select>
+        </div>
+        <div class="col-12 col-md-2">
+          <label class="form-label" for="subject">Subject</label>
+          <select class="form-select" id="subject" name="subject"><option value="">All subjects</option><% subjects.forEach((item) => { %><option value="<%= item %>" <%= subject === item ? 'selected' : '' %>><%= item %></option><% }); %></select>
+        </div>
+        <div class="col-12 col-md-2">
+          <label class="form-label" for="gradeLevel">Grade level</label>
+          <select class="form-select" id="gradeLevel" name="gradeLevel"><option value="">All grade levels</option><% gradeLevels.forEach((item) => { %><option value="<%= item %>" <%= gradeLevel === item ? 'selected' : '' %>><%= item %></option><% }); %></select>
+        </div>
+        <div class="col-12 col-md-2">
+          <label class="form-label" for="resourceType">Resource type</label>
+          <select class="form-select" id="resourceType" name="resourceType"><option value="">All types</option><% ['Lesson plan', 'Worksheet', 'Presentation', 'Assessment', 'Reading', 'Activity', 'Other'].forEach((item) => { %><option value="<%= item %>" <%= resourceType === item ? 'selected' : '' %>><%= item %></option><% }); %></select>
         </div>
         <% if (isAdmin && !isLibrary) { %>
           <div class="col-12 col-md-2">
@@ -57,7 +69,7 @@
           </select>
         </div>
         <div class="col-6 col-md-1 d-grid"><button class="btn btn-primary" type="submit">Apply</button></div>
-        <div class="col-6 col-md-1 d-grid"><a class="btn btn-outline-secondary" href="/materials">Clear</a></div>
+        <div class="col-6 col-md-1 d-grid"><a class="btn btn-outline-secondary" href="<%= isLibrary ? '/library' : '/materials' %>">Clear</a></div>
       </div>
     </form>
 
@@ -72,7 +84,7 @@
     <% if (materials.length === 0) { %>
       <div class="card border-0 shadow-sm rounded-4"><div class="card-body p-4">
         <h2 class="h5 fw-bold">No materials found</h2>
-        <p class="text-secondary mb-0"><%= search || category || status ? 'Try changing or clearing the selected filters.' : (isAdmin ? 'Submissions will appear here when contributors send materials for review.' : 'Your submissions will appear here after you add a material.') %></p>
+        <p class="text-secondary mb-0"><%= search || category || subject || gradeLevel || resourceType || status ? 'Try changing or clearing the selected filters.' : (isLibrary ? 'Approved community resources will appear here when they are ready to share.' : (isAdmin ? 'Submissions will appear here when contributors send materials for review.' : 'Your submissions will appear here after you add a material.')) %></p>
       </div></div>
     <% } else { %>
       <div class="row g-3">
@@ -91,7 +103,14 @@
                 <p class="text-secondary mb-2"><%= material.description.length > 180 ? material.description.slice(0, 180) + '…' : material.description %></p>
                 <% if (isAdmin || isLibrary) { %><p class="small text-secondary mb-2">Contributor: <%= material.contributor ? material.contributor.name : 'Unknown' %></p><% } %>
                 <% if (isLibrary) { %><p class="small text-secondary mb-3">Published: <%= material.publishedAt ? new Date(material.publishedAt).toLocaleDateString() : new Date(material.createdAt).toLocaleDateString() %> · <span class="badge text-bg-success">Approved</span></p><% } %>
-                <a class="btn btn-sm btn-outline-dark rounded-pill px-3" href="/materials/<%= material._id %>">View details</a>
+                <% if (material.primaryFile) { const file = material.primaryFile; const fileId = file._id || file.id; const base = `/materials/${material._id}/files/${fileId}`; const previewable = ['application/pdf', 'image/jpeg', 'image/png'].includes(file.mimeType); %>
+                  <p class="small text-secondary mb-3">Main file: <%= file.extension.toUpperCase() %> · <%= formatFileSize(file.size) %></p>
+                  <div class="d-flex flex-wrap gap-2">
+                    <a class="btn btn-sm btn-outline-dark rounded-pill px-3" href="/materials/<%= material._id %>">View details</a>
+                    <% if (previewable) { %><a class="btn btn-sm btn-outline-secondary rounded-pill px-3" href="<%= base %>/preview" target="_blank" rel="noopener">Preview</a><% } %>
+                    <a class="btn btn-sm btn-primary rounded-pill px-3" href="<%= base %>/download">Download</a>
+                  </div>
+                <% } else { %><p class="small text-secondary mb-3">No main file is attached.</p><a class="btn btn-sm btn-outline-dark rounded-pill px-3" href="/materials/<%= material._id %>">View details</a><% } %>
               </div>
             </article>
           </div>

@@ -4,4 +4,5 @@ node_modules/
 !.env.example
 coverage/
 uploads/
+uploads-private/
 .DS_Store
